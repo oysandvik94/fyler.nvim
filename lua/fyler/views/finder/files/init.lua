@@ -342,9 +342,90 @@ function Files:_totable(node)
   end
 
   for _, item in ipairs(child_list) do
-    table.insert(table_node.children, self:_totable(item.node))
+    table.insert(table_node.children, self:_totable_with_collapse(item.node))
   end
 
+  return table_node
+end
+
+---@param node Trie
+---@return table
+function Files:_totable_with_collapse(node)
+  local entry = self.manager:get(node.value)
+  
+  -- Start with the current node's name
+  local collapsed_name = entry.name
+  local current_node = node
+  local final_node = node
+  
+  -- If this is a directory, check if we can collapse it
+  if entry:isdir() and entry.open then
+    local child_count = 0
+    local single_child_name = nil
+    local single_child_node = nil
+    
+    -- Count children
+    for name, child in pairs(current_node.children) do
+      child_count = child_count + 1
+      single_child_name = name
+      single_child_node = child
+    end
+    
+    -- Keep collapsing as long as there's exactly one directory child
+    while child_count == 1 do
+      local child_entry = self.manager:get(single_child_node.value)
+      
+      -- Only collapse if the child is also a directory
+      if not child_entry:isdir() then
+        break
+      end
+      
+      -- Append the child's name to our collapsed name
+      collapsed_name = collapsed_name .. "/" .. single_child_name
+      current_node = single_child_node
+      final_node = single_child_node
+      
+      -- Check if this child also has exactly one child
+      child_count = 0
+      for name, child in pairs(current_node.children) do
+        child_count = child_count + 1
+        single_child_name = name
+        single_child_node = child
+      end
+    end
+  end
+  
+  -- Create the table node with the collapsed name
+  local final_entry = self.manager:get(final_node.value)
+  local table_node = {
+    link = final_entry.link,
+    name = collapsed_name,
+    open = final_entry.open,
+    path = final_entry.path,
+    ref_id = final_node.value,
+    type = final_entry.type,
+    children = {},
+  }
+  
+  if not final_entry.open then
+    return table_node
+  end
+  
+  -- Add children from the final node
+  local child_list = {}
+  for name, child in pairs(final_node.children) do
+    local child_entry = self.manager:get(child.value)
+    table.insert(child_list, {
+      name = name,
+      node = child,
+      is_dir = child_entry:isdir(),
+    })
+  end
+  
+  for _, item in ipairs(child_list) do
+    table.insert(table_node.children, self:_totable_with_collapse(item.node))
+  end
+  
   return table_node
 end
 
